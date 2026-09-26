@@ -45,13 +45,14 @@ function prompt_git_pr() {
   p10k segment -b $bg -f $fg -t "%B#$num%b"
 }
 
-# Insert the segment right after `vcs` in the left prompt (or append if vcs is absent).
+# Insert the segment as its own powerline block (with the arrow separator) right after `vcs`,
+# or append if vcs is absent.
 if (( ! ${POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[(I)git_pr*]} )); then
   local _i=${POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[(I)vcs]}
   if (( _i )); then
-    POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[_i]=(vcs git_pr_joined)
+    POWERLEVEL9K_LEFT_PROMPT_ELEMENTS[_i]=(vcs git_pr)
   else
-    POWERLEVEL9K_LEFT_PROMPT_ELEMENTS+=(git_pr_joined)
+    POWERLEVEL9K_LEFT_PROMPT_ELEMENTS+=(git_pr)
   fi
   unset _i
 fi
