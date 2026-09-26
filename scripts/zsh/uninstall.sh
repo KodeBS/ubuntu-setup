@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Gỡ zsh + Oh My Zsh + Powerlevel10k + Nerd Font, trả shell mặc định về bash.
+# `./zsh/uninstall.sh git-pr` chỉ gỡ segment số PR, giữ nguyên mọi thứ khác.
 #
 # Thứ tự quan trọng: PHẢI đổi shell về bash TRƯỚC khi `apt remove zsh`. Làm ngược
 # lại thì login shell trỏ tới /usr/bin/zsh đã bị xoá -> lần login sau không vào
@@ -8,7 +9,6 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/common.sh"
 
 require_ubuntu
-need_sudo
 
 ZSH_DIR="${ZSH:-$HOME/.oh-my-zsh}"
 ZSH_CUSTOM="${ZSH_CUSTOM:-$ZSH_DIR/custom}"
@@ -35,6 +35,7 @@ clean_zshrc() {
   local rc="$HOME/.zshrc"
   [[ -f "$rc" ]] || return 0
   strip_lines "$rc" '^\[\[ ! -f ~/\.p10k\.zsh \]\] \|\| source ~/\.p10k\.zsh$'
+  strip_lines "$rc" '^\[\[ -f ~/\.p10k-git-pr\.zsh \]\] && source ~/\.p10k-git-pr\.zsh$'
   if grep -qE '^\s*ZSH_THEME="powerlevel10k/powerlevel10k"' "$rc"; then
     backup_file "$rc"
     sed -i 's|^\s*ZSH_THEME="powerlevel10k/powerlevel10k"|ZSH_THEME="robbyrussell"|' "$rc"
@@ -94,6 +95,15 @@ remove_p10k_config() {
     || warn "Không xoá được ~/.p10k.zsh"
 }
 
+# Segment số PR (tuỳ chọn lúc cài): file segment + cache kết quả `gh pr list`.
+remove_git_pr_segment() {
+  local removed=0
+  [[ -f "$HOME/.p10k-git-pr.zsh" ]] && { safe_rm "$HOME/.p10k-git-pr.zsh" && removed=1; }
+  safe_rm "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-git-pr" || true
+  (( removed )) && ok "Đã gỡ segment PR (~/.p10k-git-pr.zsh + cache)."
+  return 0
+}
+
 # Chỉ xoá đúng 4 file zsh.sh tải về, không đụng font khác trong thư mục.
 remove_nerd_font() {
   local v removed=0
@@ -129,9 +139,20 @@ reset_terminal_font() {
   fi
 }
 
+# --- chỉ gỡ segment số PR, giữ nguyên zsh/p10k ------------------------------------
+#   ./zsh/uninstall.sh git-pr      (hoặc ZSH_ONLY=git-pr ./uninstall.sh zsh)
+if [[ "${1:-${ZSH_ONLY:-}}" == "git-pr" ]]; then
+  strip_lines "$HOME/.zshrc" '^\[\[ -f ~/\.p10k-git-pr\.zsh \]\] && source ~/\.p10k-git-pr\.zsh$'
+  remove_git_pr_segment
+  ok "Xong. Mở terminal mới (hoặc \`exec zsh\`) để prompt hết hiện số PR."
+  exit 0
+fi
+
+need_sudo
 restore_shell
 clean_zshrc
 remove_p10k_config
+remove_git_pr_segment
 remove_nerd_font
 reset_terminal_font
 remove_ohmyzsh

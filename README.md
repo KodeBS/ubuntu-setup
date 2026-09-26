@@ -41,6 +41,8 @@ NO_TUI=1 ./install.sh     # dùng menu gõ số thay cho checklist
 
 Từng module chạy độc lập được: `./scripts/docker/install.sh`, `./scripts/nvm-node/install.sh`, ...
 
+Cài phụ (không phải module, không hiện trong menu): `./zsh/install.sh git-pr` / `./zsh/uninstall.sh git-pr` — xem [Segment số PR trên prompt](#segment-số-pr-trên-prompt).
+
 Script an toàn khi chạy lại nhiều lần (idempotent): cái gì đã có thì báo `[ok]` và bỏ qua, không cài đè.
 
 ## Cấu trúc
@@ -53,7 +55,7 @@ scripts/
 ├── uninstall.sh          # dispatcher gỡ
 ├── lib/common.sh         # log, apt_install, apt_remove, safe_rm, backup_file...
 ├── base/        install.sh  uninstall.sh
-├── zsh/         install.sh  uninstall.sh  p10k.zsh
+├── zsh/         install.sh  uninstall.sh  p10k.zsh  p10k-git-pr.zsh
 ├── vietnamese-input/  install.sh  uninstall.sh
 ├── nvm-node/    install.sh  uninstall.sh
 ├── docker/      install.sh  uninstall.sh
@@ -112,7 +114,7 @@ Ngược với lúc cài, và trong module `zsh` thì **đổi shell mặc đị
 | `docker` | Engine/CLI/Compose, repo apt, gỡ user khỏi group `docker` | `/var/lib/docker` — image & volume còn nguyên |
 | `nvm-node` | `~/.nvm` + mọi bản Node, snippet trong `.bashrc`/`.zshrc` | `~/.npmrc`, cache npm/yarn/pnpm |
 | `vietnamese-input` | `ibus-bamboo`/`ibus-unikey` + PPA + input source trong GNOME | Gói `ibus` |
-| `zsh` | Oh My Zsh, Powerlevel10k, Nerd Font, gói `zsh`; shell về bash | `~/.zshrc` (chỉ gỡ dòng script thêm vào), `~/.zshenv` |
+| `zsh` | Oh My Zsh, Powerlevel10k, segment PR + cache, Nerd Font, gói `zsh`; shell về bash | `~/.zshrc` (chỉ gỡ dòng script thêm vào), `~/.zshenv` |
 | `base` | `jq`, `tree`, `ripgrep`, `fd-find`, `zip`, `wl-clipboard` | Toàn bộ gói hệ thống ở bảng trên |
 
 Sau khi gỡ: **logout/reboot** để áp dụng shell bash, bỏ group `docker`, và để GNOME Shell nạp lại không có extension.
@@ -122,7 +124,7 @@ Sau khi gỡ: **logout/reboot** để áp dụng shell bash, bỏ group `docker`
 | Module | Nội dung | Nguồn |
 |---|---|---|
 | `base/` | build-essential, curl, git, jq, ripgrep, fd, tree, wl-clipboard | apt |
-| `zsh/` | zsh + Oh My Zsh + autosuggestions/syntax-highlighting/completions + Powerlevel10k, **font JetBrainsMono Nerd Font Mono + set font terminal + áp sẵn `.p10k.zsh`**, đặt shell mặc định | [ohmyzsh](https://github.com/ohmyzsh/ohmyzsh#basic-installation), [p10k](https://github.com/romkatv/powerlevel10k) |
+| `zsh/` | zsh + Oh My Zsh + autosuggestions/syntax-highlighting/completions + Powerlevel10k, **font JetBrainsMono Nerd Font Mono + set font terminal + áp sẵn `.p10k.zsh`**, đặt shell mặc định. Tuỳ chọn: segment **số PR GitHub** cạnh tên nhánh (cần `gh`) | [ohmyzsh](https://github.com/ohmyzsh/ohmyzsh#basic-installation), [p10k](https://github.com/romkatv/powerlevel10k) |
 | `vietnamese-input/` | Bộ gõ tiếng Việt: **ibus-bamboo** (mặc định) hoặc ibus-unikey | [BambooEngine](https://github.com/BambooEngine/ibus-bamboo) |
 | `nvm-node/` | nvm + Node.js (**menu chọn version**, gợi ý 22 LTS) + yarn/pnpm | [nodejs.org/en/download](https://nodejs.org/en/download), [nvm](https://github.com/nvm-sh/nvm) |
 | `docker/` | Docker Engine, CLI, Buildx, Compose plugin; thêm user vào group `docker` | [docs.docker.com](https://docs.docker.com/engine/install/ubuntu/), [DigitalOcean](https://www.digitalocean.com/community/tutorials/how-to-install-and-use-docker-on-ubuntu-22-04) |
@@ -157,6 +159,7 @@ GIT_NAME="Your Name" GIT_EMAIL="you@example.com" \
 | `KODEBS_APT_URL` | mặc định `https://kodebs.github.io/apt` — đổi khi dùng mirror riêng | homelab |
 | `GIT_NAME` / `GIT_EMAIL` | định danh commit; bỏ trống thì script hỏi | git |
 | `TERMINAL_FONT` | mặc định `JetBrainsMono Nerd Font Mono 11` (MesloLGS NF thiếu ký tự tiếng Việt) | zsh |
+| `ZSH_GIT_PR` | `1` bật segment số PR GitHub trên prompt \| `0` bỏ qua \| bỏ trống thì hỏi | zsh |
 | `CLIPBOARD_SHORTCUT` | mặc định `<Super>v` | clipboard |
 | `CLIPBOARD_PASTE_ON_SELECT` | `true` (mặc định) \| `false` — chọn item xong dán luôn | clipboard |
 | `CLIPBOARD_OPEN_AT_CURSOR` | `true` (mặc định) \| `false` — popup cạnh con trỏ thay vì thả từ panel | clipboard |
@@ -167,6 +170,23 @@ GIT_NAME="Your Name" GIT_EMAIL="you@example.com" \
 | `DISK_MOUNT_BASE` | mặc định `$HOME` → mount point là `$HOME/<Tên>` | disks |
 | `DISK_BOOKMARK` | `true` (mặc định) — thêm vào sidebar của Files | disks |
 | `DISK_REMOVE_LOST_FOUND` | `true` (mặc định) — xoá `lost+found` sau khi format | disks |
+
+## Segment số PR trên prompt
+
+Cài phụ của module `zsh`, chỉ có tác dụng khi đang dùng Powerlevel10k. Hiện `#123` dính vào tên nhánh: nền **xanh** = open, **tím** = merged, **đỏ** = closed; nhánh không có PR thì ẩn. Cần GitHub CLI (module `git`) và đã `gh auth login`; chưa có `gh` thì segment tự ẩn, không lỗi.
+
+Lúc cài module `zsh` script sẽ hỏi có bật không (`ZSH_GIT_PR=1/0` để khỏi hỏi). Cài thêm hoặc gỡ riêng sau này, không đụng gì tới zsh/p10k, không cần sudo:
+
+```bash
+cd ~/ubuntu-setup/scripts
+
+./zsh/install.sh git-pr      # cài thêm: copy ~/.p10k-git-pr.zsh + 1 dòng source vào cuối ~/.zshrc
+./zsh/uninstall.sh git-pr    # gỡ riêng: xoá file, dòng source và cache; ~/.zshrc được backup
+```
+
+Mở terminal mới (hoặc `exec zsh`) để thấy thay đổi. Gỡ cả module `zsh` thì segment cũng được dọn theo.
+
+Cách hoạt động: số PR lấy từ `gh pr list --head <nhánh>` chạy **nền**, cache theo repo+nhánh trong `~/.cache/p10k-git-pr`, 3 phút mới hỏi lại nên prompt không bị chậm. Vừa `gh pr create` xong gõ `git-pr-refresh` để xoá cache và hiện số ngay.
 
 ## Sau khi cài
 
@@ -179,6 +199,7 @@ GIT_NAME="Your Name" GIT_EMAIL="you@example.com" \
 - Powerlevel10k: font `JetBrainsMono Nerd Font Mono` và `~/.p10k.zsh` (rainbow, many icons, nerdfont-v3) được cài
   và set sẵn, **không cần chạy `p10k configure`**. Config cũ nếu có sẽ backup ra `~/.p10k.zsh.bak`.
   Terminal đã mở sẵn phải mở cửa sổ mới mới thấy font mới.
+  - Segment số PR GitHub trên prompt: xem mục riêng bên dưới.
 - `gh auth login` nếu đã cài GitHub CLI.
 - Ổ phụ (`disks`): ghi vào fstab **theo UUID** chứ không phải `/dev/sdb1`, vì tên thiết bị do kernel
   cấp theo thứ tự phát hiện — cắm thêm ổ hoặc đổi khe M.2 là `nvme0n1` ↔ `nvme1n1` hoán vị nhau ngay,

@@ -5,8 +5,48 @@ set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/common.sh"
 
 require_ubuntu
-need_sudo
 
+# --- (tuỳ chọn) segment số PR GitHub trên prompt --------------------------------
+# Hiện "#123" cạnh tên nhánh, nền xanh=OPEN / tím=MERGED / đỏ=CLOSED. Lấy từ
+# `gh pr list` chạy nền, cache 3 phút ở ~/.cache/p10k-git-pr nên prompt vẫn nhanh.
+# Cần gh (module git) đã `gh auth login`; chưa có gh thì segment tự ẩn, không lỗi.
+# ZSH_GIT_PR=1/0 để bỏ qua phần hỏi. Cài thêm sau này: `./zsh/install.sh git-pr`.
+install_git_pr_segment() {
+  local want_git_pr
+  case "${ZSH_GIT_PR:-ask}" in
+    1) want_git_pr=1 ;;
+    0) want_git_pr=0 ;;
+    *) confirm "Hiện số PR GitHub cạnh tên nhánh trên prompt? (cần gh CLI)" \
+         && want_git_pr=1 || want_git_pr=0 ;;
+  esac
+  if (( want_git_pr )); then
+    GIT_PR_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/p10k-git-pr.zsh"
+    if [[ -f "$GIT_PR_SRC" ]]; then
+      if [[ -f "$HOME/.p10k-git-pr.zsh" ]] && ! cmp -s "$GIT_PR_SRC" "$HOME/.p10k-git-pr.zsh"; then
+        backup_file "$HOME/.p10k-git-pr.zsh"
+      fi
+      cp "$GIT_PR_SRC" "$HOME/.p10k-git-pr.zsh"
+      # Phải nằm SAU dòng source ~/.p10k.zsh vì nó chèn vào POWERLEVEL9K_LEFT_PROMPT_ELEMENTS.
+      ensure_line "$HOME/.zshrc" '[[ -f ~/.p10k-git-pr.zsh ]] && source ~/.p10k-git-pr.zsh'
+      ok "Đã bật segment PR (~/.p10k-git-pr.zsh). Sau \`gh pr create\` gõ \`git-pr-refresh\` để cập nhật ngay."
+      has gh || warn "Chưa có gh CLI -> segment sẽ ẩn cho tới khi cài (module git) và \`gh auth login\`."
+    else
+      warn "Không thấy $GIT_PR_SRC — bỏ qua segment PR."
+    fi
+  else
+    dim "Bỏ qua segment PR (chạy lại với ZSH_GIT_PR=1 nếu muốn)."
+  fi
+}
+
+# --- chỉ cài thêm segment số PR, không đụng phần còn lại ---------------------------
+if [[ "${1:-}" == "git-pr" ]]; then
+  [[ -f "$HOME/.p10k.zsh" ]] || warn "Chưa thấy ~/.p10k.zsh — segment chỉ hiện khi đang dùng Powerlevel10k."
+  ZSH_GIT_PR=1 install_git_pr_segment
+  ok "Mở terminal mới (hoặc \`exec zsh\`) để thấy số PR."
+  exit 0
+fi
+
+need_sudo
 apt_install zsh git curl
 
 ZSH_DIR="${ZSH:-$HOME/.oh-my-zsh}"
@@ -141,6 +181,8 @@ if confirm "Dùng theme Powerlevel10k? (không thì giữ theme hiện tại)"; 
     warn "Không thấy $P10K_SRC — chạy \`p10k configure\` sau vậy."
   fi
   ensure_line "$HOME/.zshrc" '[[ ! -f ~/.p10k.zsh ]] || source ~/.p10k.zsh'
+
+  install_git_pr_segment
 fi
 
 # --- đặt zsh làm shell mặc định ------------------------------------------------
