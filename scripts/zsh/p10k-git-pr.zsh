@@ -4,7 +4,7 @@
 #   [[ -f ~/.p10k-git-pr.zsh ]] && source ~/.p10k-git-pr.zsh
 
 ##################[ git_pr: pull request number of the current branch (via gh) ]##################
-# Shows "#123" next to the branch when a PR exists for it. Result is cached per repo+branch in
+# Shows "#123" next to the branch when a PR exists for it; red with "!" when the PR has merge conflicts. Result is cached per repo+branch in
 # ~/.cache/p10k-git-pr and refreshed in the background every 3 minutes, so the prompt stays fast.
 # Run `git-pr-refresh` to force a refresh (e.g. right after `gh pr create`).
 typeset -g _P9K_GIT_PR_CACHE_DIR=${XDG_CACHE_HOME:-$HOME/.cache}/p10k-git-pr
@@ -26,23 +26,25 @@ function prompt_git_pr() {
       : >| "$f.lock"
       ( cd -q -- "$root" 2>/dev/null &&
         out=$(command gh pr list --head "$branch" --state all --limit 1 \
-                --json number,state -q '.[0] | "\(.number) \(.state)"' 2>/dev/null)
+                --json number,state,mergeable -q '.[0] | "\(.number) \(.state) \(.mergeable)"' 2>/dev/null)
         print -r -- "${out:--}" >| "$f.tmp" && command mv -f -- "$f.tmp" "$f"
         command rm -f -- "$f.lock"
       ) >/dev/null 2>&1 &!
     fi
   fi
   [[ -r $f ]] || return
-  local num state
-  read -r num state < "$f"
+  local num state mergeable
+  read -r num state mergeable < "$f"
   [[ $num == <-> ]] || return
-  local bg=2 fg=0
-  case $state in
-    OPEN)   bg=2 ;;
-    MERGED) bg=5 fg=254 ;;
-    CLOSED) bg=1 fg=254 ;;
+  # green = open · red = open with merge conflicts · magenta = merged · grey = closed
+  local bg=2 fg=0 text="#$num"
+  case $state:$mergeable in
+    OPEN:CONFLICTING) bg=1 fg=254 text="#$num !" ;;
+    OPEN:*)           bg=2 ;;
+    MERGED:*)         bg=5 fg=254 ;;
+    CLOSED:*)         bg=8 fg=254 ;;
   esac
-  p10k segment -b $bg -f $fg -t "%B#$num%b"
+  p10k segment -b $bg -f $fg -t "%B$text%b"
 }
 
 # Insert the segment as its own powerline block (with the arrow separator) right after `vcs`,

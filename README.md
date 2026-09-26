@@ -173,7 +173,7 @@ GIT_NAME="Your Name" GIT_EMAIL="you@example.com" \
 
 ## Segment số PR trên prompt
 
-Cài phụ của module `zsh`, chỉ có tác dụng khi đang dùng Powerlevel10k. Hiện `#123` dính vào tên nhánh: nền **xanh** = open, **tím** = merged, **đỏ** = closed; nhánh không có PR thì ẩn. Cần GitHub CLI (module `git`) và đã `gh auth login`; chưa có `gh` thì segment tự ẩn, không lỗi.
+Cài phụ của module `zsh`, chỉ có tác dụng khi đang dùng Powerlevel10k. Hiện `#123` cạnh tên nhánh: nền **xanh** = open, **đỏ** kèm `!` = open nhưng đang **merge conflict**, **tím** = merged, **xám** = closed; nhánh không có PR thì ẩn. Cần GitHub CLI (module `git`) và đã `gh auth login`; chưa có `gh` thì segment tự ẩn, không lỗi.
 
 Lúc cài module `zsh` script sẽ hỏi có bật không (`ZSH_GIT_PR=1/0` để khỏi hỏi). Cài thêm hoặc gỡ riêng sau này, không đụng gì tới zsh/p10k, không cần sudo:
 
