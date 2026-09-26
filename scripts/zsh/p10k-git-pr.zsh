@@ -39,8 +39,8 @@ function prompt_git_pr() {
   local bg=2 fg=0
   case $state in
     OPEN)   bg=2 ;;
-    MERGED) bg=5 ;;
-    CLOSED) bg=1 ;;
+    MERGED) bg=5 fg=254 ;;
+    CLOSED) bg=1 fg=254 ;;
   esac
   p10k segment -b $bg -f $fg -t "%B#$num%b"
 }
