@@ -67,11 +67,22 @@ holder_disks() { # holder_disks <thiết bị> -> /dev/<ổ>...
 }
 
 system_disks() {
-  local mp src name type
+  local mp src fstype name type
   for mp in / /boot /boot/efi /home; do
-    src="$(findmnt -no SOURCE --target "$mp" 2>/dev/null || true)"
-    [[ -n "$src" && -b "$src" ]] || continue
-    holder_disks "$src"
+    # -v (--nofsroot): với btrfs subvolume SOURCE có dạng "/dev/sda2[/@]" — không
+    # phải đường dẫn block device, check -b trượt và ổ hệ thống lọt ra ngoài.
+    src="" fstype=""
+    read -r src fstype < <(findmnt -nvo SOURCE,FSTYPE --target "$mp" 2>/dev/null || true)
+    [[ -n "$src" ]] || continue
+    if [[ -b "$src" ]]; then
+      holder_disks "$src"
+    elif [[ "$fstype" == zfs ]]; then
+      # ZFS: SOURCE là dataset ("rpool/ROOT/ubuntu"); ổ thật nằm trong vdev của pool.
+      has zpool || die "$mp nằm trên ZFS nhưng thiếu lệnh zpool — không xác định được ổ hệ thống."
+      while read -r name _; do
+        [[ -b "$name" ]] && holder_disks "$name"
+      done < <(sudo zpool list -vHP "${src%%/*}" 2>/dev/null || true)
+    fi
   done
   # swap trên partition (swapfile thì nằm trong / nên đã tính ở trên)
   while read -r name type _; do
@@ -81,6 +92,8 @@ system_disks() {
 }
 
 SYS_DISKS="$(system_disks | sort -u)"
+# Không nhận ra ổ hệ thống nào thì dừng hẳn, đừng coi mọi ổ là "gắn thêm được".
+[[ -n "$SYS_DISKS" ]] || die "Không xác định được ổ hệ thống — dừng để tránh đụng nhầm ổ."
 is_system_disk() { grep -qxF -- "$1" <<<"$SYS_DISKS"; }
 
 # Tên partition đầu tiên: nvme/mmc/loop chèn thêm 'p' trước số.
@@ -228,7 +241,11 @@ setup_disk() { # setup_disk <dev> <tên>
 
   # --- chọn partition để dùng --------------------------------------------------
   if [[ "$(lsblk -no NAME "$dev" | tail -n +2 | wc -l)" -gt 0 ]]; then
-    part="$(lsblk -pno NAME "$dev" | tail -n +2 | head -1)"
+    # -l bắt buộc: không có nó lsblk in dạng cây, tên dính tiền tố "├─"
+    # ("├─/dev/sdb1") -> không phải block device, FSTYPE đọc ra rỗng và ổ đang
+    # có dữ liệu bị coi là ổ trống.
+    part="$(lsblk -lpno NAME "$dev" | tail -n +2 | head -1)"
+    [[ -b "$part" ]] || { err "Không đọc được partition của $dev (lsblk trả: '$part')."; return 1; }
   else
     part=""
   fi
@@ -299,7 +316,7 @@ setup_disk() { # setup_disk <dev> <tên>
   { fstab_drop_mount "$mp"
     printf '%s %s\n' "$MARK" "$name"
     printf 'UUID=%s %s %s %s 0 2\n' "$uuid" "$mp" "$fstype" "$opts"
-  } | fstab_write
+  } | fstab_write || return 1   # chạy trong subshell của pipeline: die bên trong không dừng được hàm này
 
   sudo systemctl daemon-reload
   if findmnt "$mp" >/dev/null 2>&1; then
@@ -381,3 +398,6 @@ cat <<EOF
   • Backup fstab nằm ở /etc/fstab.bak-<ngày giờ>.
   • Muốn tháo: ./scripts/disks/uninstall.sh (chỉ gỡ mount, KHÔNG xoá dữ liệu).
 EOF
+
+# Có ổ lỗi thì module phải fail, để dispatcher không in ✔.
+(( ${#FAILED[@]} == 0 )) || exit 1
