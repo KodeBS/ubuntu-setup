@@ -116,7 +116,14 @@ candidates() { # -> "dev size model fstype-của-partition-đầu"
 describe_disk() { # mô tả ngắn nội dung ổ, để người dùng khỏi chọn nhầm
   local dev="$1" n out="" size fstype label
   n="$(lsblk -no NAME "$dev" | tail -n +2 | wc -l)"
-  (( n )) || { echo "chưa chia phân vùng (trống)"; return; }
+  if (( ! n )); then
+    # Không có partition chưa chắc là trống: filesystem/LVM PV/LUKS có thể nằm
+    # thẳng trên cả ổ.
+    fstype="$(lsblk -dno FSTYPE "$dev" 2>/dev/null || true)"
+    if [[ -n "$fstype" ]]; then echo "$fstype trên cả ổ (không có bảng phân vùng)"
+    else echo "chưa chia phân vùng (trống)"; fi
+    return
+  fi
   # Thứ tự SIZE,FSTYPE,LABEL là cố ý: cột rỗng bị lsblk gộp mất, nên đặt cột
   # chắc chắn có giá trị lên đầu và cột có thể chứa dấu cách (LABEL) xuống cuối.
   while read -r size fstype label; do
@@ -217,13 +224,53 @@ bookmark_add() { # bookmark_add <path> <tên>
   ok "Đã thêm '$name' vào sidebar của Files."
 }
 
+# --- đọc nội dung ổ ------------------------------------------------------------
+# Filesystem ghi được vào fstab. LVM2_member, crypto_LUKS, swap, BitLocker... KHÔNG
+# có ở đây: chúng không mount thẳng được, và cũng không có nghĩa là ổ trống.
+MOUNTABLE_FS=" ext4 ext3 ext2 xfs btrfs f2fs ntfs ntfs3 exfat vfat "
+ESP_GUID=c12a7328-f81f-11d2-ba4b-00a0c93ec93b   # EFI System Partition
+
+# Mọi partition (hoặc chính ổ, nếu filesystem nằm thẳng trên ổ) có filesystem
+# mount được, theo thứ tự. In "<thiết bị> <fstype>" mỗi dòng.
+#
+# Phải xét TẤT CẢ partition chứ không chỉ cái đầu: ổ data Windows có partition 1
+# là Microsoft Reserved (không filesystem), dữ liệu NTFS nằm ở partition 2.
+mountable_parts() { # mountable_parts <dev>
+  local dev="$1" p type fs pt
+  while read -r p type; do
+    [[ "$type" == disk || "$type" == part ]] || continue
+    fs="$(lsblk -dno FSTYPE "$p" 2>/dev/null || true)"
+    [[ -n "$fs" && "$MOUNTABLE_FS" == *" $fs "* ]] || continue
+    pt="$(lsblk -dno PARTTYPE "$p" 2>/dev/null || true)"
+    [[ "${pt,,}" == "$ESP_GUID" ]] && continue
+    printf '%s %s\n' "$p" "$fs"
+  done < <(lsblk -lpno NAME,TYPE "$dev")
+}
+
+# Ổ có CHẮC CHẮN trống không: không có partition, và wipefs không thấy signature
+# nào trên chính ổ (filesystem, LVM PV, LUKS, cả bảng phân vùng rỗng). Đọc lỗi thì
+# coi như KHÔNG trống — nhầm theo hướng này chỉ là không format, hướng kia là mất dữ liệu.
+disk_is_empty() { # disk_is_empty <dev>
+  local dev="$1" sigs
+  [[ "$(lsblk -lno NAME "$dev" | wc -l)" -eq 1 ]] || return 1
+  sigs="$(sudo wipefs -i -O TYPE "$dev" 2>/dev/null)" || return 1
+  [[ -z "$sigs" ]]
+}
+
 # --- xử lý một ổ ---------------------------------------------------------------
 setup_disk() { # setup_disk <dev> <tên>
-  local dev="$1" name="$2"
+  local dev name="$2"
   local mp="$DISK_MOUNT_BASE/$name"
   local part fstype uuid opts
 
-  [[ -b "$dev" ]] || { err "Không thấy thiết bị: $dev"; return 1; }
+  # Chuẩn hoá: /dev/disk/by-id/... là symlink, so chuỗi với SYS_DISKS sẽ trượt.
+  dev="$(readlink -f -- "$1")"
+  [[ -b "$dev" ]] || { err "Không thấy thiết bị: $1"; return 1; }
+  # Chỉ nhận NGUYÊN Ổ. Partition (vd /dev/nvme0n1p3 — phân vùng Windows nằm trên ổ
+  # hệ thống) không khớp tên nào trong SYS_DISKS nên lọt qua check ổ hệ thống, và
+  # nhánh format sẽ wipefs thẳng vào nó.
+  [[ "$(lsblk -dno TYPE "$dev" 2>/dev/null || true)" == disk ]] \
+    || { err "$1 không phải một ổ nguyên — chỉ định ổ (vd /dev/sdb), không phải partition."; return 1; }
   is_system_disk "$dev" && { err "$dev là ổ hệ thống — từ chối đụng vào."; return 1; }
   [[ -n "$name" ]] || { err "$dev: chưa đặt tên thư mục."; return 1; }
   [[ "$name" == */* ]] && { err "Tên không được chứa '/': $name"; return 1; }
@@ -240,29 +287,37 @@ setup_disk() { # setup_disk <dev> <tên>
   [[ -z "$busy" ]] || { err "$dev đang mount ở: $busy — umount trước đã."; return 1; }
 
   # --- chọn partition để dùng --------------------------------------------------
-  if [[ "$(lsblk -no NAME "$dev" | tail -n +2 | wc -l)" -gt 0 ]]; then
-    # -l bắt buộc: không có nó lsblk in dạng cây, tên dính tiền tố "├─"
-    # ("├─/dev/sdb1") -> không phải block device, FSTYPE đọc ra rỗng và ổ đang
-    # có dữ liệu bị coi là ổ trống.
-    part="$(lsblk -lpno NAME "$dev" | tail -n +2 | head -1)"
-    [[ -b "$part" ]] || { err "Không đọc được partition của $dev (lsblk trả: '$part')."; return 1; }
-  else
-    part=""
+  local -a found=()
+  mapfile -t found < <(mountable_parts "$dev")
+  part="" fstype=""
+  if (( ${#found[@]} )); then
+    read -r part fstype <<<"${found[0]}"
+    (( ${#found[@]} > 1 )) && warn "$dev có ${#found[@]} phân vùng mount được — chỉ gắn $part ($fstype)."
   fi
 
-  fstype="$([[ -n "$part" ]] && lsblk -no FSTYPE "$part" | head -1 || echo "")"
-
   # --- có cần format không -----------------------------------------------------
+  # Chỉ format khi ổ CHẮC CHẮN trống (disk_is_empty). "Không tìm thấy filesystem
+  # mount được" KHÔNG đồng nghĩa với trống: LVM PV, LUKS, BitLocker, bảng phân vùng
+  # lạ đều rơi vào trường hợp đó.
   local do_format=0
   case "$DISK_FORMAT" in
-    never) [[ -n "$fstype" ]] || { err "$dev chưa có filesystem. Chạy lại với DISK_FORMAT=empty để format."; return 1; } ;;
-    empty) [[ -n "$fstype" ]] || do_format=1 ;;
+    never|empty)
+      if [[ -z "$part" ]]; then
+        if ! disk_is_empty "$dev"; then
+          err "$dev không có filesystem nào mount được nhưng KHÔNG trống ($(describe_disk "$dev"))."
+          err "  Không format. Chắc chắn muốn xoá sạch thì chạy lại với DISK_FORMAT=force."
+          return 1
+        fi
+        [[ "$DISK_FORMAT" == empty ]] \
+          || { err "$dev chưa có filesystem. Chạy lại với DISK_FORMAT=empty để format."; return 1; }
+        do_format=1
+      fi ;;
     force) do_format=1 ;;
   esac
 
   if (( do_format )); then
     local what="ổ trống"
-    [[ -n "$fstype" ]] && what="filesystem $fstype${part:+ trên $part} ĐANG CÓ DỮ LIỆU"
+    disk_is_empty "$dev" || what="ĐANG CÓ DỮ LIỆU: $(describe_disk "$dev")"
     confirm_danger "Sắp format $dev ($what) — mất sạch, không khôi phục được." \
       || { warn "Bỏ qua $dev."; return 1; }
 
