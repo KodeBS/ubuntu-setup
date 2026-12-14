@@ -37,6 +37,22 @@ confirm "Tiếp tục?" || die "Đã huỷ."
 
 need_sudo
 
+# --- fstab ---------------------------------------------------------------------
+tmp="$(mktemp)"
+awk -v mark="$MARK" '
+  $0 ~ "^"mark { skip = 1; next }      # bỏ dòng đánh dấu
+  skip         { skip = 0; next }      # và bỏ luôn dòng mount ngay sau nó
+  { print }
+' "$FSTAB" >"$tmp"
+
+# Kiểm tra TRƯỚC khi umount và ghi đè — bị từ chối thì chưa đụng gì tới ổ. Chỉ so
+# với lỗi sẵn có (xem fstab_ok): entry `nofail` của một ổ đang vắng mặt không được
+# phép chặn việc dọn fstab.
+if ! fstab_ok "$FSTAB" "$tmp"; then
+  rm -f "$tmp"
+  die "fstab sau khi sửa có lỗi mà bản hiện tại không có — giữ nguyên /etc/fstab."
+fi
+
 # --- umount --------------------------------------------------------------------
 for mp in "${MOUNTS[@]}"; do
   findmnt "$mp" >/dev/null 2>&1 || continue
@@ -50,20 +66,6 @@ for mp in "${MOUNTS[@]}"; do
   fi
 done
 
-# --- fstab ---------------------------------------------------------------------
-tmp="$(mktemp)"
-awk -v mark="$MARK" '
-  $0 ~ "^"mark { skip = 1; next }      # bỏ dòng đánh dấu
-  skip         { skip = 0; next }      # và bỏ luôn dòng mount ngay sau nó
-  { print }
-' "$FSTAB" >"$tmp"
-
-# Kiểm tra TRƯỚC khi ghi đè, và chỉ so với lỗi sẵn có (xem fstab_ok): entry
-# `nofail` của một ổ đang vắng mặt không được phép chặn việc dọn fstab.
-if ! fstab_ok "$FSTAB" "$tmp"; then
-  rm -f "$tmp"
-  die "fstab sau khi sửa có lỗi mà bản hiện tại không có — giữ nguyên /etc/fstab."
-fi
 bak="${FSTAB}.bak-$(ts)"
 sudo cp -a "$FSTAB" "$bak"
 dim "  backup: $bak"

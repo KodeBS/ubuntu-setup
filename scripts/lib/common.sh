@@ -197,6 +197,8 @@ fstab_errors() { # fstab_errors <file>
   { sudo findmnt --verify -F "$1" 2>&1 || true; } | awk '
     /parse error at line/                { pe++ }
     /^[0-9]+ parse errors?, [0-9]+ error/ { sp = $1 + 0; se = $4 + 0; found = 1 }
+    # File sạch hẳn (0 lỗi, 0 warning) thì KHÔNG có dòng tổng kết ở trên.
+    /^Success, no errors or warnings/     { sp = 0; se = 0; found = 1 }
     END { if (found) print sp + pe, se; else print (pe ? pe : 99), 99 }'
 }
 
