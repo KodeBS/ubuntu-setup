@@ -165,7 +165,7 @@ apt_remove() { # apt_remove <pkg>...
 
   local safe=() extra
   for p in "${present[@]}"; do
-    extra="$(apt-get -s remove "$p" 2>/dev/null | awk '$1 == "Remv" { print $2 }' \
+    extra="$(LC_ALL=C apt-get -s remove "$p" 2>/dev/null | awk '$1 == "Remv" { print $2 }' \
       | grep -vxF -f <(printf '%s\n' "${present[@]}") || true)"
     if [[ -n "$extra" ]]; then
       warn "Giữ lại '$p': gỡ nó sẽ kéo theo $(tr '\n' ' ' <<<"$extra")"
@@ -194,7 +194,8 @@ ts() { date +%Y%m%d-%H%M%S; }
 # ra stderr rồi CRASH, không có dòng tổng kết. Không thấy dòng tổng kết thì coi
 # như có lỗi parse — tuyệt đối không được hiểu thành "0 lỗi".
 fstab_errors() { # fstab_errors <file>
-  { sudo findmnt --verify -F "$1" 2>&1 || true; } | awk '
+  # LC_ALL=C: dòng tổng kết bị dịch theo locale thì awk không khớp được nữa.
+  { sudo env LC_ALL=C findmnt --verify -F "$1" 2>&1 || true; } | awk '
     /parse error at line/                { pe++ }
     /^[0-9]+ parse errors?, [0-9]+ error/ { sp = $1 + 0; se = $4 + 0; found = 1 }
     # File sạch hẳn (0 lỗi, 0 warning) thì KHÔNG có dòng tổng kết ở trên.

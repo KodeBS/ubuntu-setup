@@ -62,7 +62,11 @@ nvm alias default "$NODE_VERSION"
 nvm use default
 
 log "Cập nhật npm + cài global tools"
-npm install -g npm@latest >/dev/null
+# npm@latest chỉ chạy trên Node mới (npm 12: ^22.22.2 || ^24.15.0 || >=26). Chọn
+# Node 20/18 thì npm từ chối ngay ở bước kiểm tra engine — trước khi cài gì, nên
+# npm đi kèm Node vẫn nguyên. Không được để lỗi đó (dưới set -e) giết cả module.
+npm install -g npm@latest >/dev/null 2>&1 \
+  || warn "npm mới nhất không hỗ trợ Node $(node -v) — giữ npm $(npm -v) đi kèm."
 npm install -g yarn pnpm >/dev/null || warn "Không cài được yarn/pnpm (bỏ qua)."
 
 ok "Node $(node -v) | npm $(npm -v) | nvm $(nvm --version)"
