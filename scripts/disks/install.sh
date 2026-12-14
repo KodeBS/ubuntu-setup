@@ -165,11 +165,17 @@ pick_disks_interactive() {
 
 # --- fstab ---------------------------------------------------------------------
 # Ghi qua file tạm rồi validate; hỏng cú pháp fstab là lần boot sau vào emergency
-# shell, nên luôn có backup và luôn `findmnt --verify` trước khi coi là xong.
+# shell, nên luôn có backup và luôn kiểm tra (fstab_ok) TRƯỚC khi ghi đè.
 fstab_write() { # fstab_write <nội dung mới trên stdin>
   local tmp bak
   tmp="$(mktemp)"
   cat >"$tmp"
+  if ! fstab_ok "$FSTAB" "$tmp"; then
+    warn "fstab mới có lỗi mà bản hiện tại không có — giữ nguyên /etc/fstab:"
+    sudo findmnt --verify -F "$tmp" 2>&1 | grep -E '\[E\]|parse' | sed 's/^/    /' >&2 || true
+    rm -f "$tmp"
+    die "Huỷ thay đổi fstab."
+  fi
   # Giữ đường dẫn backup trong biến. KHÔNG dò lại bằng `ls -1t *.bak-*`: `cp -a`
   # giữ nguyên mtime của file nguồn, nên thứ tự theo mtime không phải thứ tự tạo
   # -> lúc cần rollback có thể vớ nhầm một bản backup cũ của lần chạy trước.
@@ -177,11 +183,6 @@ fstab_write() { # fstab_write <nội dung mới trên stdin>
   sudo cp -a "$FSTAB" "$bak"
   sudo cp "$tmp" "$FSTAB"
   rm -f "$tmp"
-  if ! sudo findmnt --verify -F "$FSTAB" >/dev/null 2>&1; then
-    warn "fstab mới không hợp lệ — khôi phục $bak"
-    sudo cp -a "$bak" "$FSTAB"
-    die "Huỷ thay đổi fstab."
-  fi
 }
 
 # Gỡ mọi dòng đang trỏ tới mount point này (kèm dòng đánh dấu ngay trên nó).

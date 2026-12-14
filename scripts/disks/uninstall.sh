@@ -58,19 +58,18 @@ awk -v mark="$MARK" '
   { print }
 ' "$FSTAB" >"$tmp"
 
+# Kiểm tra TRƯỚC khi ghi đè, và chỉ so với lỗi sẵn có (xem fstab_ok): entry
+# `nofail` của một ổ đang vắng mặt không được phép chặn việc dọn fstab.
+if ! fstab_ok "$FSTAB" "$tmp"; then
+  rm -f "$tmp"
+  die "fstab sau khi sửa có lỗi mà bản hiện tại không có — giữ nguyên /etc/fstab."
+fi
 bak="${FSTAB}.bak-$(ts)"
 sudo cp -a "$FSTAB" "$bak"
 dim "  backup: $bak"
 sudo cp "$tmp" "$FSTAB"
 rm -f "$tmp"
-
-if sudo findmnt --verify -F "$FSTAB" >/dev/null 2>&1; then
-  ok "Đã dọn /etc/fstab."
-else
-  warn "fstab sau khi sửa không hợp lệ — khôi phục $bak"
-  sudo cp -a "$bak" "$FSTAB"
-  die "Đã hoàn tác."
-fi
+ok "Đã dọn /etc/fstab."
 sudo systemctl daemon-reload
 
 # --- bookmark + mount point ----------------------------------------------------

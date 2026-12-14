@@ -13,10 +13,12 @@ require_ubuntu
 need_sudo
 
 # Gỡ được: không nằm trong dependency chain của apt/desktop.
-SAFE=(jq tree ripgrep fd-find zip wl-clipboard)
+# (zip KHÔNG ở đây: trên 26.04 ubuntu-desktop-minimal Depends zip. apt_remove cũng
+# tự giữ lại gói nào mà gỡ đi sẽ kéo theo gói khác.)
+SAFE=(jq tree ripgrep fd-find wl-clipboard)
 
 # KHÔNG gỡ: gỡ là hỏng apt hoặc hỏng desktop.
-KEEP=(build-essential ca-certificates curl wget git gnupg unzip tar openssh-client
+KEEP=(build-essential ca-certificates curl wget git gnupg zip unzip tar openssh-client
       software-properties-common)
 
 # symlink fd -> fdfind do base.sh tạo.

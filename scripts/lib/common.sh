@@ -151,6 +151,10 @@ confirm_danger() { # confirm_danger "Sắp xoá vĩnh viễn X"
 pkg_installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q "^install ok installed"; }
 
 # Gỡ gói apt, bỏ qua gói chưa cài. Dùng `purge` khi PURGE=1 để dọn cả file config.
+#
+# `apt-get remove -y` gỡ luôn mọi gói phụ thuộc vào gói được gỡ mà KHÔNG hỏi —
+# vd trên 26.04 gỡ `zip` là kéo theo `ubuntu-desktop-minimal`. Nên giả lập từng gói
+# trước: gói nào kéo theo thứ gì nằm ngoài danh sách được yêu cầu thì giữ lại.
 apt_remove() { # apt_remove <pkg>...
   local present=() p
   for p in "$@"; do pkg_installed "$p" && present+=("$p"); done
@@ -158,6 +162,19 @@ apt_remove() { # apt_remove <pkg>...
     dim "chưa cài, bỏ qua: $*"
     return 0
   fi
+
+  local safe=() extra
+  for p in "${present[@]}"; do
+    extra="$(apt-get -s remove "$p" 2>/dev/null | awk '$1 == "Remv" { print $2 }' \
+      | grep -vxF -f <(printf '%s\n' "${present[@]}") || true)"
+    if [[ -n "$extra" ]]; then
+      warn "Giữ lại '$p': gỡ nó sẽ kéo theo $(tr '\n' ' ' <<<"$extra")"
+    else
+      safe+=("$p")
+    fi
+  done
+  (( ${#safe[@]} )) || return 0
+  present=("${safe[@]}")
   local verb=remove
   purging && verb=purge
   log "apt-get $verb: ${present[*]}"
@@ -165,6 +182,32 @@ apt_remove() { # apt_remove <pkg>...
 }
 
 ts() { date +%Y%m%d-%H%M%S; }
+
+# Số lỗi `findmnt --verify` báo cho một fstab: "<parse errors> <errors>".
+#
+# KHÔNG dùng exit code của findmnt --verify để quyết định: nó kiểm tra cả file và
+# báo [E] cho MỌI entry có thiết bị đang vắng mặt, kể cả entry `nofail` (ổ USB đã
+# rút, ổ hỏng...). Chỉ cần một entry như vậy là mọi lần sửa fstab đều bị coi là
+# hỏng. Thay vào đó so số lỗi trước/sau khi sửa.
+#
+# Gặp dòng không parse được, findmnt (util-linux 2.41) in "parse error at line N"
+# ra stderr rồi CRASH, không có dòng tổng kết. Không thấy dòng tổng kết thì coi
+# như có lỗi parse — tuyệt đối không được hiểu thành "0 lỗi".
+fstab_errors() { # fstab_errors <file>
+  { sudo findmnt --verify -F "$1" 2>&1 || true; } | awk '
+    /parse error at line/                { pe++ }
+    /^[0-9]+ parse errors?, [0-9]+ error/ { sp = $1 + 0; se = $4 + 0; found = 1 }
+    END { if (found) print sp + pe, se; else print (pe ? pe : 99), 99 }'
+}
+
+# Bản fstab mới có chấp nhận được so với bản cũ không: không có lỗi parse, và
+# không thêm lỗi nào mới.
+fstab_ok() { # fstab_ok <cũ> <mới>
+  local op oe np ne
+  read -r op oe < <(fstab_errors "$1")
+  read -r np ne < <(fstab_errors "$2")
+  (( np == 0 && ne <= oe ))
+}
 
 # Copy file ra .bak-<timestamp> trước khi sửa/xoá. Không bao giờ ghi đè bản cũ.
 backup_file() { # backup_file <path>
